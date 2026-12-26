@@ -19,7 +19,7 @@ export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, '.', '');
 
     return {
-      base: '/Starbuck-new-instance-created-10-01-2026/', // Essential for GitHub Pages subfolder routing
+      base: '/Starbucks_PC/', // Essential for GitHub Pages subfolder routing
       server: {
         port: 3000,
         host: '0.0.0.0',
