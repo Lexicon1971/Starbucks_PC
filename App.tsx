@@ -1213,6 +1213,10 @@ export default function App() {
     s.stocks = initialStocks;
   }
 
+  /**
+   * Renders unlocked achievement badge icons next to the Captain's name
+   * across the HUD, Save/Load modals, and Galactic Legends leaderboard.
+   */
   const renderAchievementIcons = (s: any) => {
     if (!s || !s.achievements) return null;
     const list = s.achievements;
@@ -1246,7 +1250,10 @@ export default function App() {
           <span className="inline-flex items-center justify-center bg-red-900 text-red-300 font-bold rounded-full w-5 h-5 text-xs border border-red-500 animate-pulse" title="Overachiever Award (Reached final phase before day 20)">⚡</span>
         )}
         {list.includes('steel_hull') && (
-          <span className="inline-flex items-center justify-center bg-emerald-900 text-emerald-300 font-bold rounded-full w-5 h-5 text-xs border border-emerald-500" title="Steel Hull Survivor (Survived with <= 50% Hull)">🛡️</span>
+          <span className="inline-flex items-center justify-center bg-emerald-900 text-emerald-300 font-bold rounded-full w-5 h-5 text-xs border border-emerald-500" title="Steel Hull Survivor (Survived with <= 80% Hull)">🛡️</span>
+        )}
+        {list.includes('roger_wilco') && (
+          <span className="inline-flex items-center justify-center bg-sky-900 text-sky-200 font-bold rounded-full w-5 h-5 text-xs border border-sky-400" title="Roger Wilco's Clean Slate (Warrant-Free Record)">🧹</span>
         )}
         {list.includes('death') && (
           <span className="inline-flex items-center justify-center bg-black text-red-500 font-bold rounded-full w-5 h-5 text-xs border border-red-600 animate-pulse" title="Deceased (Killed in Sector)">💀</span>
@@ -1256,6 +1263,20 @@ export default function App() {
         )}
       </span>
     );
+  };
+
+  /**
+   * Evaluates and awards the Roger Wilco Clean Slate achievement if the player
+   * has zero active arrest warrants at the time of a save or endgame event.
+   */
+  const applyCleanSlateAchievement = (s: GameState): GameState => {
+    if ((s.warrantLevel || 0) === 0) {
+      const existing = s.achievements || [];
+      if (!existing.includes('roger_wilco')) {
+        return { ...s, achievements: [...existing, 'roger_wilco'] };
+      }
+    }
+    return s;
   };
 
   /**
@@ -1270,6 +1291,9 @@ export default function App() {
     return s.cash + cargoVal + invVal - debt;
   };
 
+  /**
+   * Maps internal achievement IDs to their human-readable display names.
+   */
   const getAchievementName = (id: string) => {
     switch (id) {
       case 'chairman': return "The Chairman of the Bet-Baza'ar Board";
@@ -1282,6 +1306,7 @@ export default function App() {
       case 'hermit': return 'Hermit Award';
       case 'overachiever': return 'Overachiever Award';
       case 'steel_hull': return 'Steel Hull Survivor';
+      case 'roger_wilco': return "Roger Wilco's Clean Slate";
       case 'death': return 'Killed in Action / Deceased';
       case 'outlaw': return 'Sector Outlaw';
       default: return id;
@@ -1634,17 +1659,22 @@ export default function App() {
       if (s.reachedPhase4BeforeDay20) {
         add('overachiever');
       }
-      // 9. Steel Hull (lived/survived with <= 50% hull)
-      if (s.shipHealth > 0 && s.shipHealth <= 50) {
+      // 9. Steel Hull (lived/survived with <= 80% hull)
+      if (s.shipHealth > 0 && s.shipHealth <= 80) {
         if (!s.survivedCriticalHull) {
           s.survivedCriticalHull = true;
           updated = true;
         }
         add('steel_hull');
       }
-      // 10. Sector Outlaw (warrantLevel > 0)
+      // 10. Sector Outlaw (warrantLevel > 0) — also revokes Roger Wilco's Clean Slate if previously earned
       if (s.warrantLevel > 0) {
         add('outlaw');
+        const cleanIdx = achievements.indexOf('roger_wilco');
+        if (cleanIdx !== -1) {
+          achievements.splice(cleanIdx, 1);
+          updated = true;
+        }
       }
 
       if (updated) {
@@ -2367,16 +2397,20 @@ export default function App() {
 
          if (s.day > versionCfg.maxDays) {
              s.gameOver = true;
-             const isHS = s.highScores.length < 100 || nw > s.highScores[s.highScores.length - 1].score;
-             setModal({ type: 'endgame', data: { reason: "Retirement Day: Trade License Expired Successfully", netWorth: nw, stats: s.stats, isHighScore: isHS, days: versionCfg.maxDays } });
+             const finalS = applyCleanSlateAchievement(s);
+             setState(finalS);
+             const isHS = finalS.highScores.length < 100 || nw > finalS.highScores[finalS.highScores.length - 1].score;
+             setModal({ type: 'endgame', data: { reason: "Retirement Day: Trade License Expired Successfully", netWorth: nw, stats: finalS.stats, isHighScore: isHS, days: versionCfg.maxDays } });
              SFX.play('success');
              return;
          }
 
          if (s.day > deadlineLimit && nw < curGoal) {
              s.gameOver = true;
-             const isHS = s.highScores.length < 100 || nw > s.highScores[s.highScores.length - 1].score;
-             setModal({ type: 'endgame', data: { reason: "Phase Deadline Missed. License Revoked.", netWorth: nw, stats: s.stats, isHighScore: isHS, days: s.day - 1 } });
+             const finalS = applyCleanSlateAchievement(s);
+             setState(finalS);
+             const isHS = finalS.highScores.length < 100 || nw > finalS.highScores[finalS.highScores.length - 1].score;
+             setModal({ type: 'endgame', data: { reason: "Phase Deadline Missed. License Revoked.", netWorth: nw, stats: finalS.stats, isHighScore: isHS, days: finalS.day - 1 } });
              SFX.play('error');
              return;
          }
@@ -2442,8 +2476,14 @@ export default function App() {
      if (Math.random() < encounterChance) {
         const types: Encounter['type'][] = ['visa_audit', 'scam_customs', 'god_license', 'cargo_tax', 'pirate', 'fuel_breach', 'accident', 'structural', 'rust_rats', 'derelict', 'mutiny', 'fold_error', 'spice_bandits'];
         const typeEncounter = types[Math.floor(Math.random()*types.length)];
+        /**
+         * Clamps any ship hull damage incident to the 5%-30% range so single
+         * encounters remain threatening without instantly destroying the hull.
+         */
+        const clampHullDamage = (rawDamage: number): number => Math.max(5, Math.min(30, Math.round(rawDamage)));
+
         let encounter: Encounter = { type: typeEncounter, title: '', description: '', riskDamage: 0 };
-        let riskMult = ins ? 1.5 : 4.0; 
+        const insMult = ins ? 0.6 : 1.0; // Warp transit insurance reduces hull impact severity by 40%
         const shieldLv = s.equipment['shield_gen_mk3'] ? 3 : (s.equipment['shield_gen_mk2'] ? 2 : (s.equipment['shield_gen_mk1'] ? 1 : 0));
         
         const activeWarrant = s.warrantLevel || 0;
@@ -2452,7 +2492,7 @@ export default function App() {
                 encounter.title = 'The Spice Bandits Ambush';
                 encounter.description = `The notorious 'Double-Sniffer' Barnaby (Blue Eyes) Barabas and his Spice Bandits have intercepted your ship! "Hand over the cash, or we'll turn your ship into space dust."`;
                 encounter.demandAmount = Math.floor(s.cash * 0.25);
-                encounter.riskDamage = 35 * riskMult * (1 - (shieldLv * 0.15));
+                encounter.riskDamage = clampHullDamage(28 * insMult * (1 - (shieldLv * 0.15)));
                 break;
             case 'visa_audit':
                 encounter.title = 'V.I.S.A. Safety Audit (Code 22-V)';
@@ -2494,7 +2534,7 @@ export default function App() {
                 encounter.title = 'Crimson Fleet Interdiction';
                 encounter.description = `A pirate frigate cornered you in the jump-lane. "Give us the credits, and we'll let your rust-bucket drift."`;
                 encounter.demandAmount = Math.floor(s.cash * 0.30);
-                encounter.riskDamage = 45 * riskMult * (1 - (shieldLv * 0.15));
+                encounter.riskDamage = clampHullDamage(30 * insMult * (1 - (shieldLv * 0.15)));
                 break;
             case 'fuel_breach':
                 encounter.title = 'VSS-Spice Emulsion Tank Breach';
@@ -2504,7 +2544,7 @@ export default function App() {
             case 'accident':
                 encounter.title = 'Navigational Hazard: Debris Field';
                 encounter.description = `You drifted into space junk. The Firefox 22's sensors only beeped AFTER the first impact.`;
-                encounter.riskDamage = 30 * (1 - (shieldLv * 0.25));
+                encounter.riskDamage = clampHullDamage(30 * (1 - (shieldLv * 0.25)));
                 break;
             case 'structural':
                 encounter.title = 'Structural Failure';
@@ -2630,10 +2670,11 @@ export default function App() {
                           outcomeMsg += ` Word spread - you have free passage in this sector!`;
                       }
                   } else {
-                      s.shipHealth -= 60;
-                      outcomeMsg = `DEFEAT: Without cannons, the pirates mauled your hull. Sustained 60% damage.`;
+                      // Unarmed defeat deals 30% hull damage (within 5%-30% incident range)
+                      s.shipHealth = Math.max(0, s.shipHealth - 30);
+                      outcomeMsg = `DEFEAT: Without cannons, the pirates mauled your hull. Sustained 30% damage.`;
                       outcomeType = 'danger';
-                      r.events.push(`COMBAT: Hull mauled by pirates.`);
+                      r.events.push(`COMBAT: Hull mauled by pirates (-30% Hull).`);
                   }
               }
               break;
@@ -2651,10 +2692,11 @@ export default function App() {
                       outcomeType = 'profit';
                       r.events.push(`COMBAT: Defeated Spice Bandits. Salvaged ${formatCurrencyLog(scrapReward)}.`);
                   } else {
-                      s.shipHealth -= 45;
-                      outcomeMsg = `DEFEAT: The Spice Bandits boarded and looted your hull. Sustained 45% damage.`;
+                      // Unarmed defeat deals 25% hull damage (within 5%-30% incident range)
+                      s.shipHealth = Math.max(0, s.shipHealth - 25);
+                      outcomeMsg = `DEFEAT: The Spice Bandits boarded and looted your hull. Sustained 25% damage.`;
                       outcomeType = 'danger';
-                      r.events.push(`COMBAT: Damaged by Spice Bandits.`);
+                      r.events.push(`COMBAT: Damaged by Spice Bandits (-25% Hull).`);
                   }
               }
               break;
@@ -2699,7 +2741,8 @@ export default function App() {
                     r.events.push(`ENCOUNTER: Paid G.O.D. license check of ${formatCurrencyLog(encounter.demandAmount)}.`);
                     s.bribeCount = (s.bribeCount || 0) + 1;
                 } else {
-                    const baseDmg = activeWarrant > 0 ? 40 : 30;
+                    // Non-compliance hull damage capped at 30% (20% standard, 30% with active warrant)
+                    const baseDmg = activeWarrant > 0 ? 30 : 20;
                     s.shipHealth = Math.max(0, s.shipHealth - baseDmg);
                     outcomeMsg = `LICENSE REVOCATION: You refused compliance. G.O.D enforcers remotely fried your hull shields. Sustained ${baseDmg}% damage.`;
                     if (activeWarrant > 0) {
@@ -2717,7 +2760,8 @@ export default function App() {
                     r.events.push(`ENCOUNTER: Paid cargo tax of ${formatCurrencyLog(encounter.demandAmount)}.`);
                     s.bribeCount = (s.bribeCount || 0) + 1;
                 } else {
-                    const baseDmg = activeWarrant > 0 ? 35 : 25;
+                    // Tax evasion hull damage capped at 30% (20% standard, 30% with active warrant)
+                    const baseDmg = activeWarrant > 0 ? 30 : 20;
                     s.shipHealth = Math.max(0, s.shipHealth - baseDmg);
                     outcomeMsg = `TAX EVASION: Refused tax payment. Customs officers fired warning shots, grazing your cargo hold. Sustained ${baseDmg}% damage.`;
                     if (activeWarrant > 0) {
@@ -2768,10 +2812,12 @@ export default function App() {
               break;
           default:
               if (decision === 'ignore') {
-                 s.shipHealth -= encounter.riskDamage;
-                 outcomeMsg = `Impact reported! Sustained ${Math.round(encounter.riskDamage)}% Hull Damage.`;
+                 // Clamp generic encounter impact damage to 5%-30% hull range
+                 const hullDmg = Math.max(5, Math.min(30, Math.round(encounter.riskDamage)));
+                 s.shipHealth = Math.max(0, s.shipHealth - hullDmg);
+                 outcomeMsg = `Impact reported! Sustained ${hullDmg}% Hull Damage.`;
                  outcomeType = 'danger';
-                 r.events.push(`ENCOUNTER: ${encounter.title} impact: ${Math.round(encounter.riskDamage)}% damage.`);
+                 r.events.push(`ENCOUNTER: ${encounter.title} impact: ${hullDmg}% damage.`);
               }
       }
 
@@ -2897,8 +2943,10 @@ export default function App() {
 
      if (s.day > versionCfg.maxDays) {
         s.gameOver = true;
-        const isHS = s.highScores.length < 100 || nw > s.highScores[s.highScores.length - 1].score;
-        setModal({ type: 'endgame', data: { reason: "Retirement Day: Trade License Expired Successfully", netWorth: nw, stats: s.stats, isHighScore: isHS, days: versionCfg.maxDays } });
+        const finalS = applyCleanSlateAchievement(s);
+        setState(finalS);
+        const isHS = finalS.highScores.length < 100 || nw > finalS.highScores[finalS.highScores.length - 1].score;
+        setModal({ type: 'endgame', data: { reason: "Retirement Day: Trade License Expired Successfully", netWorth: nw, stats: finalS.stats, isHighScore: isHS, days: versionCfg.maxDays } });
         SFX.play('success');
         return;
      }
@@ -2943,14 +2991,16 @@ export default function App() {
         speakDailyStatusAlerts(s);
         setState(s);
      } else {
-        const isHS = s.highScores.length < 100 || nw > s.highScores[s.highScores.length - 1].score;
+        const finalS = applyCleanSlateAchievement(s);
+        setState(finalS);
+        const isHS = finalS.highScores.length < 100 || nw > finalS.highScores[finalS.highScores.length - 1].score;
         let reason = "Deadline Missed. License Revoked.";
-        if (s.warrantLevel >= 5) {
+        if (finalS.warrantLevel >= 5) {
             reason = "License Terminated: Too many arrest warrants issued (5/5). Your operating certificate has been permanently revoked by G.O.D.";
-        } else if (s.day > versionCfg.maxDays) {
+        } else if (finalS.day > versionCfg.maxDays) {
             reason = "Retirement Day: Trade License Expired Successfully";
         }
-        setModal({ type: 'endgame', data: { reason, netWorth: nw, stats: s.stats, isHighScore: isHS, days: s.day } });
+        setModal({ type: 'endgame', data: { reason, netWorth: nw, stats: finalS.stats, isHighScore: isHS, days: finalS.day } });
         SFX.play('error');
      }
   };
@@ -4280,14 +4330,16 @@ export default function App() {
    */
   const attemptVoluntaryRestart = async () => {
       if (!state) return;
-      const currentNetWorth = getNetWorth(state);
-      const scores = state.highScores;
+      const finalState = applyCleanSlateAchievement(state);
+      setState(finalState);
+      const currentNetWorth = getNetWorth(finalState);
+      const scores = finalState.highScores;
       const threshold = scores.length < 100 ? 0 : scores[scores.length-1].score;
       const isHighScore = currentNetWorth > threshold;
       if (isHighScore) {
-          setModal({ type: 'endgame', data: { reason: "Legendary Status Achieved (Voluntary Retirement)", netWorth: currentNetWorth, stats: state.stats, isHighScore: true, days: state.day } });
+          setModal({ type: 'endgame', data: { reason: "Legendary Status Achieved (Voluntary Retirement)", netWorth: currentNetWorth, stats: finalState.stats, isHighScore: true, days: finalState.day } });
       } else {
-          setModal({ type: 'endgame', data: { reason: "Retirement", netWorth: currentNetWorth, stats: state.stats, isHighScore: false, days: state.day } });
+          setModal({ type: 'endgame', data: { reason: "Retirement", netWorth: currentNetWorth, stats: finalState.stats, isHighScore: false, days: finalState.day } });
       }
   };
 
@@ -5943,7 +5995,8 @@ Demand Matrix Note: Spacetime Tea (+22% Extra).` }
                     { id: 'traveller', name: "Traveller Award", desc: "Spend 25 or more cycles travelling to trade venues in the Known star systems.", reward: "Cosmic odometer badge", icon: "🚀" },
                     { id: 'hermit', name: "Hermit Award", desc: "Remain anchored at the exact same venue for 1 or more days using stay-in-place actions.", reward: "Planetary anchor badge", icon: "🏡" },
                     { id: 'overachiever', name: "Overachiever Award", desc: "Advance to the final trading phase (Phase 4) in record time, before D.A.Y. 20.", reward: "Chronos speedrunner badge", icon: "⚡" },
-                    { id: 'steel_hull', name: "Steel Hull Survivor", desc: "Survive or travel through danger zones with hull integrity depleted to 50% or less.", reward: "Unyielding chassis badge", icon: "🛡️" },
+                    { id: 'steel_hull', name: "Steel Hull Survivor", desc: "Survive or travel through danger zones with hull integrity depleted to 80% or less (with incident hull damage capped at 5%–30% per hit).", reward: "Unyielding chassis badge", icon: "🛡️" },
+                    { id: 'roger_wilco', name: "Roger Wilco's Clean Slate", desc: "Named in honor of the galaxy's most famously underpaid Space Janitor from Xenon Orbital Station 4. Awarded whenever you save or reach endgame with zero arrest warrants—proving you can mop up the market without ever mopping a prison floor.", reward: "Golden Mop & Clean Slate Broom Badge", icon: "🧹" },
                     { id: 'outlaw', name: "Sector Outlaw", desc: "Attract the attention of law enforcement by carrying an arrest warrant in your name.", reward: "Outlaw Badge of Infamy", icon: "🚨" },
                     { id: 'death', name: "Killed in Action / Deceased", desc: "Meet your tragic demise through structural failure or mutant worker uprising in the StarBucks Sector.", reward: "Tombstone Memorial in Sector", icon: "💀" }
                   ].map(ach => {
@@ -7311,7 +7364,7 @@ Demand Matrix Note: Spacetime Tea (+22% Extra).` }
                                     const updatedAchievements = Array.from(new Set([...(state.achievements || []), 'death']));
                                     setState(prev => {
                                         if (!prev) return null;
-                                        return { ...prev, gameOver: true, achievements: updatedAchievements };
+                                        return applyCleanSlateAchievement({ ...prev, gameOver: true, achievements: updatedAchievements });
                                     });
                                     setModal({
                                         type: 'endgame',
@@ -8739,7 +8792,9 @@ Demand Matrix Note: Spacetime Tea (+22% Extra).` }
                                 const nw = getNetWorth(sData);
                                 const isHS = sData.highScores.length < 100 || nw > (sData.highScores[sData.highScores.length - 1]?.score || 0);
                                 sData.achievements = Array.from(new Set([...(sData.achievements || []), 'death']));
-                                setModal({ type: 'endgame', data: { reason: "Structural Integrity Failure: Ship Destroyed", netWorth: nw, stats: sData.stats, isHighScore: isHS, days: sData.day } });
+                                const finalSData = applyCleanSlateAchievement(sData);
+                                setState(finalSData);
+                                setModal({ type: 'endgame', data: { reason: "Structural Integrity Failure: Ship Destroyed", netWorth: nw, stats: finalSData.stats, isHighScore: isHS, days: finalSData.day } });
                             } else {
                                 finalizeJump(sData, rData, destIdx, mine, overload);
                             }
@@ -8784,12 +8839,12 @@ Demand Matrix Note: Spacetime Tea (+22% Extra).` }
                                }
 
                                const nextSaveCount = currentSaves + 1;
-                               const updatedState = {
+                               const updatedState = applyCleanSlateAchievement({
                                    ...state,
                                    playerName: tempSaveName.trim(),
                                    saveCount: nextSaveCount,
                                    highScores: universalLeaderboard.length > 0 ? universalLeaderboard : (state?.highScores || [])
-                               } as GameState;
+                               } as GameState);
 
                                try {
                                    localStorage.setItem('sbe_savegame', JSON.stringify(updatedState));
@@ -8802,8 +8857,8 @@ Demand Matrix Note: Spacetime Tea (+22% Extra).` }
                                    const isLegend = nw > threshold;
 
                                    if (isLegend) {
-                                       await postHighScore(tempSaveName.trim(), nw, state.day, state.achievements || []);
-                                       const updatedLocal = await saveHighScore(tempSaveName.trim(), nw, state.day, state.achievements || []);
+                                       await postHighScore(tempSaveName.trim(), nw, updatedState.day, updatedState.achievements || []);
+                                       const updatedLocal = await saveHighScore(tempSaveName.trim(), nw, updatedState.day, updatedState.achievements || []);
                                        setState({ ...updatedState, highScores: updatedLocal });
                                    } else {
                                        setState(updatedState);
