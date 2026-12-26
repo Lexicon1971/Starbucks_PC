@@ -25,6 +25,10 @@ export const GOAL_PHASE_3_DAYS = 30;
 export const GOAL_PHASE_3_AMOUNT = 1000000000000; // 1 Trillion
 export const GOAL_OVERTIME_DAYS = 35;
 
+/**
+ * Configuration schema for each selectable Trade License campaign duration
+ * ('short' = 12 days, 'fun' = 20 days, 'full' = 35 days).
+ */
 export interface GameVersionConfig {
   id: GameVersion;
   name: string;
@@ -36,6 +40,10 @@ export interface GameVersionConfig {
   description: string;
 }
 
+/**
+ * Lookup table mapping each GameVersion to its scaled Phase 1–3 deadlines
+ * and final Retirement / End day.
+ */
 export const GAME_VERSION_CONFIG: Record<GameVersion, GameVersionConfig> = {
   short: {
     id: 'short',
@@ -69,6 +77,10 @@ export const GAME_VERSION_CONFIG: Record<GameVersion, GameVersionConfig> = {
   }
 };
 
+/**
+ * Returns the active GameVersionConfig for a given version, defaulting to 'full'
+ * for legacy saves that predate version selection.
+ */
 export const getVersionDeadlines = (version?: GameVersion): GameVersionConfig => {
   return GAME_VERSION_CONFIG[version || 'full'];
 };
