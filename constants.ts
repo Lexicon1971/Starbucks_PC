@@ -1,5 +1,5 @@
 
-import { Commodity, EquipmentItem } from './types';
+import { Commodity, EquipmentItem, GameVersion } from './types';
 
 // Updated Initial Capacity
 export const INITIAL_CARGO_CAPACITY = 500;
@@ -24,6 +24,54 @@ export const GOAL_PHASE_2_AMOUNT = 1000000000; // 1 Billion
 export const GOAL_PHASE_3_DAYS = 30;
 export const GOAL_PHASE_3_AMOUNT = 1000000000000; // 1 Trillion
 export const GOAL_OVERTIME_DAYS = 35;
+
+export interface GameVersionConfig {
+  id: GameVersion;
+  name: string;
+  tagline: string;
+  maxDays: number;
+  phase1Days: number;
+  phase2Days: number;
+  phase3Days: number;
+  description: string;
+}
+
+export const GAME_VERSION_CONFIG: Record<GameVersion, GameVersionConfig> = {
+  short: {
+    id: 'short',
+    name: 'Short',
+    tagline: '12 D.A.Y.s',
+    maxDays: 12,
+    phase1Days: 3,
+    phase2Days: 6,
+    phase3Days: 10,
+    description: 'Fast-paced 12-day trade sprint with accelerated G.O.D. deadlines (P1: Day 3, P2: Day 6, P3: Day 10, End: Day 12).'
+  },
+  fun: {
+    id: 'fun',
+    name: 'Fun',
+    tagline: '20 D.A.Y.s',
+    maxDays: 20,
+    phase1Days: 4,
+    phase2Days: 8,
+    phase3Days: 17,
+    description: 'Balanced 20-day expedition for lively trading and stock speculation (P1: Day 4, P2: Day 8, P3: Day 17, End: Day 20).'
+  },
+  full: {
+    id: 'full',
+    name: 'Full',
+    tagline: '35 D.A.Y.s',
+    maxDays: GOAL_OVERTIME_DAYS,
+    phase1Days: GOAL_PHASE_1_DAYS,
+    phase2Days: GOAL_PHASE_2_DAYS,
+    phase3Days: GOAL_PHASE_3_DAYS,
+    description: 'The complete 35-day Galactic Trade Empire marathon (P1: Day 5, P2: Day 12, P3: Day 30, End: Day 35).'
+  }
+};
+
+export const getVersionDeadlines = (version?: GameVersion): GameVersionConfig => {
+  return GAME_VERSION_CONFIG[version || 'full'];
+};
 
 export const CONTRACT_LIMIT_P1 = 3;
 export const CONTRACT_LIMIT_P2 = 5;
