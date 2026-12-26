@@ -1,5 +1,6 @@
 
 export type CommodityId = string;
+export type GameVersion = 'short' | 'fun' | 'full';
 
 export interface Commodity {
   name: string;
@@ -150,6 +151,7 @@ export interface GameState {
   stats: Stats;
   gameOver: boolean;
   gamePhase: 1 | 2 | 3 | 4;
+  gameVersion?: GameVersion;
   phaseChangePending?: boolean;
   highScores: HighScore[];
   

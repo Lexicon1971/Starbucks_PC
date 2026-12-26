@@ -38,11 +38,12 @@ import {
   INITIAL_CARGO_CAPACITY, BASE_MAX_CARGO_CAPACITY, CARGO_UPGRADE_AMOUNT, CARGO_UPGRADE_COST,
   TONS_UNIT, CURRENCY_UNIT, COIN_MARKER, FUEL_NAME, NUTRI_PASTE_NAME, H2O_NAME, POWER_CELL_NAME, MESH_NAME,
   GOAL_PHASE_1_DAYS, GOAL_PHASE_1_AMOUNT, GOAL_PHASE_2_DAYS, GOAL_PHASE_2_AMOUNT, GOAL_PHASE_3_DAYS, GOAL_PHASE_3_AMOUNT, GOAL_OVERTIME_DAYS,
+  GAME_VERSION_CONFIG, getVersionDeadlines,
   CONTRACT_LIMIT_P1, CONTRACT_LIMIT_P2, CONTRACT_LIMIT_P3, TRADE_BAN_DURATION,
   REPAIR_COST, REPAIR_INCREMENT, MAX_REPAIR_HEALTH, LOAN_REPAYMENT_DAYS, LASER_REPAIR_COST, QUIRKY_MESSAGES_DB, TUTORIAL_QUOTES,
   MINING_OVERLOAD_YIELD_MULT, MINING_OVERLOAD_RISK_MULT
 } from './constants';
-import { GameState, Market, LoanOffer, LogEntry, DailyReport, Commodity, HighScore, CargoItem, EquipmentItem, Encounter, ActiveLoan, Contract, WarehouseItem, PendingTrade, Warehouse, MarketItem, Stock } from './types';
+import { GameState, GameVersion, Market, LoanOffer, LogEntry, DailyReport, Commodity, HighScore, CargoItem, EquipmentItem, Encounter, ActiveLoan, Contract, WarehouseItem, PendingTrade, Warehouse, MarketItem, Stock } from './types';
 import Starfield from './Starfield';
 import { Building2, Rocket, XCircle, Trophy, Zap, Truck, Shield, Wrench, Fuel, Crosshair, Heart, Swords, Skull, Box, AlertTriangle, Radar, ClipboardList, Radio, HelpCircle, Warehouse as WarehouseIcon, RefreshCw, Factory, Map as MapIcon, BarChart3, PowerOff, Droplets, Pill, Save, Volume2, VolumeX, Menu, Anchor, Cpu, Hourglass, ToggleLeft, ToggleRight, Info, LineChart, ChevronUp, ChevronDown, Circle, CheckCircle2, BookOpen, Lock } from 'lucide-react';
 import { subscribeToLeaderboard, postHighScore } from './src/services/scores';
@@ -1046,6 +1047,8 @@ export default function App() {
   const [countdown, setCountdown] = useState(0);
   const [universalLeaderboard, setUniversalLeaderboard] = useState<any[]>([]);
   const [dismissedStrikeOverlay, setDismissedStrikeOverlay] = useState(false);
+  // Selected game duration version ('short' = 12 days, 'fun' = 20 days, 'full' = 35 days)
+  const [selectedVersion, setSelectedVersion] = useState<GameVersion>('full');
   
   const consoleScrollRef = useRef<HTMLDivElement>(null);
   const [consoleScrollPosition, setConsoleScrollPosition] = useState(0);
@@ -1312,6 +1315,7 @@ export default function App() {
         ],
         gameOver: false,
         gamePhase: 1,
+        gameVersion: selectedVersion,
         phaseChangePending: false,
         stats: { largestSingleWin: 0, largestSingleLoss: 0 },
         highScores: [], 
@@ -1457,8 +1461,10 @@ export default function App() {
                 equipment: savedData.equipment || {},
                 warrantLevel: savedData.warrantLevel || 0,
                 sectorPasses: savedData.sectorPasses || [],
-                mutantUnrest: typeof savedData.mutantUnrest === 'number' ? savedData.mutantUnrest : 10
+                mutantUnrest: typeof savedData.mutantUnrest === 'number' ? savedData.mutantUnrest : 10,
+                gameVersion: savedData.gameVersion || 'full'
             };
+            setSelectedVersion(mergedState.gameVersion || 'full');
             setState(mergedState);
             setModal({ type: 'load_save', data: null });
             return;
@@ -1771,6 +1777,15 @@ export default function App() {
   const startNewGame = () => {
       setPriorityAcknowledged(false);
       SFX.init();
+      const versionCfg = getVersionDeadlines(selectedVersion);
+      setState(prev => prev ? ({
+          ...prev,
+          gameVersion: selectedVersion,
+          messages: [
+              ...prev.messages,
+              { id: Date.now(), message: `License Mode: ${versionCfg.name} (${versionCfg.maxDays} D.A.Y.s) — P1: Day ${versionCfg.phase1Days}, P2: Day ${versionCfg.phase2Days}, P3: Day ${versionCfg.phase3Days}.`, type: 'info' }
+          ]
+      }) : null);
   };
 
   /**
@@ -2326,9 +2341,10 @@ export default function App() {
              return;
          }
          const curGoal = s.gamePhase === 1 ? GOAL_PHASE_1_AMOUNT : (s.gamePhase === 2 ? GOAL_PHASE_2_AMOUNT : GOAL_PHASE_3_AMOUNT);
+         const versionCfg = getVersionDeadlines(s.gameVersion);
          if ((nw >= curGoal || s.phaseChangePending) && s.gamePhase < 3) {
-             const daysCurrent = s.gamePhase === 1 ? GOAL_PHASE_1_DAYS : GOAL_PHASE_2_DAYS;
-             const daysNext = s.gamePhase === 1 ? GOAL_PHASE_2_DAYS : GOAL_PHASE_3_DAYS;
+             const daysCurrent = s.gamePhase === 1 ? versionCfg.phase1Days : versionCfg.phase2Days;
+             const daysNext = s.gamePhase === 1 ? versionCfg.phase2Days : versionCfg.phase3Days;
              const daysExt = daysNext - daysCurrent;
              let message = `Congratulations, you have completed the Net worth required in time to proceed to Phase ${s.gamePhase + 1} and have been granted ${daysExt} additional days to trade by Galactic Overlord Decree.`;
              if (s.gamePhase + 1 === 3) {
@@ -2340,19 +2356,19 @@ export default function App() {
              return;
          }
          if ((nw >= curGoal || s.phaseChangePending) && s.gamePhase === 3) {
-             const daysExt = GOAL_OVERTIME_DAYS - GOAL_PHASE_3_DAYS;
+             const daysExt = versionCfg.maxDays - versionCfg.phase3Days;
              speakRetro(`Congratulations, you have completed the Net worth required in time to proceed to Phase 4 and have been granted ${daysExt} additional days to trade by Galactic Overlord Decree.`);
              setModal({ type: 'goal_achieved', data: { phase: 3, nextPhase: 4, state: s, report, daysExtended: daysExt } });
              SFX.play('success');
              return;
          }
 
-         const deadlineLimit = s.gamePhase === 1 ? GOAL_PHASE_1_DAYS : (s.gamePhase === 2 ? GOAL_PHASE_2_DAYS : (s.gamePhase === 3 ? GOAL_PHASE_3_DAYS : GOAL_OVERTIME_DAYS));
+         const deadlineLimit = s.gamePhase === 1 ? versionCfg.phase1Days : (s.gamePhase === 2 ? versionCfg.phase2Days : (s.gamePhase === 3 ? versionCfg.phase3Days : versionCfg.maxDays));
 
-         if (s.day > GOAL_OVERTIME_DAYS) {
+         if (s.day > versionCfg.maxDays) {
              s.gameOver = true;
              const isHS = s.highScores.length < 100 || nw > s.highScores[s.highScores.length - 1].score;
-             setModal({ type: 'endgame', data: { reason: "Retirement Day: Trade License Expired Successfully", netWorth: nw, stats: s.stats, isHighScore: isHS, days: GOAL_OVERTIME_DAYS } });
+             setModal({ type: 'endgame', data: { reason: "Retirement Day: Trade License Expired Successfully", netWorth: nw, stats: s.stats, isHighScore: isHS, days: versionCfg.maxDays } });
              SFX.play('success');
              return;
          }
@@ -2877,19 +2893,20 @@ export default function App() {
          s.gameOver = true;
      }
      const nw = getNetWorth(s);
+     const versionCfg = getVersionDeadlines(s.gameVersion);
 
-     if (s.day > GOAL_OVERTIME_DAYS) {
+     if (s.day > versionCfg.maxDays) {
         s.gameOver = true;
         const isHS = s.highScores.length < 100 || nw > s.highScores[s.highScores.length - 1].score;
-        setModal({ type: 'endgame', data: { reason: "Retirement Day: Trade License Expired Successfully", netWorth: nw, stats: s.stats, isHighScore: isHS, days: GOAL_OVERTIME_DAYS } });
+        setModal({ type: 'endgame', data: { reason: "Retirement Day: Trade License Expired Successfully", netWorth: nw, stats: s.stats, isHighScore: isHS, days: versionCfg.maxDays } });
         SFX.play('success');
         return;
      }
 
      const curGoal = s.gamePhase === 1 ? GOAL_PHASE_1_AMOUNT : (s.gamePhase === 2 ? GOAL_PHASE_2_AMOUNT : (s.gamePhase === 3 ? GOAL_PHASE_3_AMOUNT : 0));
      if ((nw >= curGoal || s.phaseChangePending) && s.gamePhase < 3) {
-         const daysCurrent = s.gamePhase === 1 ? GOAL_PHASE_1_DAYS : GOAL_PHASE_2_DAYS;
-         const daysNext = s.gamePhase === 1 ? GOAL_PHASE_2_DAYS : GOAL_PHASE_3_DAYS;
+         const daysCurrent = s.gamePhase === 1 ? versionCfg.phase1Days : versionCfg.phase2Days;
+         const daysNext = s.gamePhase === 1 ? versionCfg.phase2Days : versionCfg.phase3Days;
          const daysExt = daysNext - daysCurrent;
          let message = `Congratulations, you have completed the Net worth required in time to proceed to Phase ${s.gamePhase + 1} and have been granted ${daysExt} additional days to trade by Galactic Overlord Decree.`;
          if (s.gamePhase + 1 === 3) {
@@ -2901,13 +2918,13 @@ export default function App() {
          return; 
      }
      if ((nw >= curGoal || s.phaseChangePending) && s.gamePhase === 3) {
-         const daysExt = GOAL_OVERTIME_DAYS - GOAL_PHASE_3_DAYS;
+         const daysExt = versionCfg.maxDays - versionCfg.phase3Days;
          speakRetro(`Congratulations, you have completed the Net worth required in time to proceed to Phase 4 and have been granted ${daysExt} additional days to trade by Galactic Overlord Decree.`);
          setModal({ type: 'goal_achieved', data: { phase: 3, nextPhase: 4, state: s, report, daysExtended: daysExt } });
          SFX.play('success');
          return;
      }
-     const deadlineLimit = s.gamePhase === 1 ? GOAL_PHASE_1_DAYS : (s.gamePhase === 2 ? GOAL_PHASE_2_DAYS : (s.gamePhase === 3 ? GOAL_PHASE_3_DAYS : GOAL_OVERTIME_DAYS));
+     const deadlineLimit = s.gamePhase === 1 ? versionCfg.phase1Days : (s.gamePhase === 2 ? versionCfg.phase2Days : (s.gamePhase === 3 ? versionCfg.phase3Days : versionCfg.maxDays));
      if (s.gamePhase <= 4 && s.day > deadlineLimit && nw < curGoal) s.gameOver = true;
      
      if (!s.gameOver) {
@@ -2930,7 +2947,7 @@ export default function App() {
         let reason = "Deadline Missed. License Revoked.";
         if (s.warrantLevel >= 5) {
             reason = "License Terminated: Too many arrest warrants issued (5/5). Your operating certificate has been permanently revoked by G.O.D.";
-        } else if (s.day > GOAL_OVERTIME_DAYS) {
+        } else if (s.day > versionCfg.maxDays) {
             reason = "Retirement Day: Trade License Expired Successfully";
         }
         setModal({ type: 'endgame', data: { reason, netWorth: nw, stats: s.stats, isHighScore: isHS, days: s.day } });
@@ -5324,7 +5341,8 @@ export default function App() {
   const phaseMultiplier = 1 + ((state.gamePhase - 1) * 0.25);
   const netWorth = getNetWorth(state);
   const goalAmt = state.gamePhase===1 ? GOAL_PHASE_1_AMOUNT : (state.gamePhase===2 ? GOAL_PHASE_2_AMOUNT : (state.gamePhase === 3 ? GOAL_PHASE_3_AMOUNT : 0)); 
-  const deadlineLimit = state.gamePhase===1 ? GOAL_PHASE_1_DAYS : (state.gamePhase === 2 ? GOAL_PHASE_2_DAYS : (state.gamePhase === 3 ? GOAL_PHASE_3_DAYS : GOAL_OVERTIME_DAYS));
+  const activeVersionCfg = getVersionDeadlines(state.gameVersion);
+  const deadlineLimit = state.gamePhase===1 ? activeVersionCfg.phase1Days : (state.gamePhase === 2 ? activeVersionCfg.phase2Days : (state.gamePhase === 3 ? activeVersionCfg.phase3Days : activeVersionCfg.maxDays));
   const totalDebt = state.activeLoans.reduce((a,b)=>a+b.currentDebt,0);
   const totalInv = state.investments.reduce((a,b)=>a+b.amount,0);
   const isOverfilled = state.cargoWeight > state.cargoCapacity;
@@ -5394,6 +5412,29 @@ Maintenance & Quirks: Crew members working in the cargo hold quickly learn to re
       { title: "The Great Tea Wars", icon: Swords, content: "A devastating sector-wide conflict that lasted over 44 D.A.Y.S. and N.I.G.H.T.S. Fought between the elite Tea Cartels and the synthetic Tea Alliance over the rights to fertile agricultural belts on Nexus Prime. The war concluded with the historic 'I.N.D.I.A.N. Accord,' establishing the current trade of Spacetime Tea is strictly forbidden in all Star Systems. This is a reminder never to be found trading in Spacetime Tea." },
       { title: "S.H.A.N.E. Protocols", icon: Shield, content: "Sector Health, Allocation, & Network Enforcement (S.H.A.N.E.) governs all trade lanes. They enforce the Galactic Overlord Decree (G.O.D.), which dictates that any trader failing to meet net-worth thresholds within specific time cycles will have their license revoked and their vessel reclaimed by the state." },
       { title: "D.A.Y. (Depreciating Astrological Yardstick)", icon: Hourglass, content: "The D.A.Y. system is a key tracking framework mandated by the Galactic Overlord Department (G.O.D.). By mapping orbital star alignments against the physical degradation of your ship, the G.O.D. enforces a relentless, depreciating tracking scale. It treats your very existence as a steadily shrinking corporate asset, creating an ominous countdown that squeeze-charges your trade license duration." },
+      {
+        title: "Trade License Versions: Short, Fun & Full",
+        icon: Hourglass,
+        content: `Before connecting your neural uplink, G.O.D. allows Captains to select one of three Trade License durations on the opening screen. Each version scales all four Phase deadlines to fit your preferred session length:
+
+• Short Version (12 D.A.Y.s): An intense, high-velocity sprint.
+  - Phase 1 Deadline: Day 3 (10M Net Worth)
+  - Phase 2 Deadline: Day 6 (1B Net Worth)
+  - Phase 3 Deadline: Day 10 (1T Net Worth — Unlocks Stock Market)
+  - Retirement / End: Day 12
+
+• Fun Version (20 D.A.Y.s): A balanced mid-length expedition with room for contracts, mining, and stock speculation.
+  - Phase 1 Deadline: Day 4 (10M Net Worth)
+  - Phase 2 Deadline: Day 8 (1B Net Worth)
+  - Phase 3 Deadline: Day 17 (1T Net Worth — Unlocks Stock Market)
+  - Retirement / End: Day 20
+
+• Full Version (35 D.A.Y.s): The classic, full-length Galactic Trade Empire marathon.
+  - Phase 1 Deadline: Day 5 (10M Net Worth)
+  - Phase 2 Deadline: Day 12 (1B Net Worth)
+  - Phase 3 Deadline: Day 30 (1T Net Worth — Unlocks Stock Market)
+  - Retirement / End: Day 35`
+      },
       { title: "Extraction Logic", icon: Zap, content: "Mining lasers (Upgrades Deck) allow for the harvesting of resources from asteroid belts during transit. Higher-tier lasers and 'Overload' toggles increase yield but drastically spike the risk of structural realignment failures or laser burnout. Yield is directly proportional to laser focal integrity." },
       {
         title: "F.O.M.O. Engineering & Personnel Dynamics",
@@ -5955,7 +5996,8 @@ Demand Matrix Note: Spacetime Tea (+22% Extra).` }
                     { id: 'comms', title: "G.I.G.O. Panel (Communications)", desc: "Garbage In, Garbage Out. Access and monitor system logs, galactic volatility feeds, space-news flashcasts, and intercept signals.", image: gigoBg },
                     { id: 'fomo', title: "F.O.M.O. Engineering Deck (Fabrication)", desc: "Craft valuable Z@onflex Weave Mesh and high-potency Gummi-Pearrie-Stims (GPS) from basic mined raw materials and cargo stock. Fabrication is restricted to one batch run per item type per cycle. Maximize your batch sizes to optimize yield!", image: fomoBg },
                     { id: 'highscores', title: "Galactic Legends Registry (Universal Sync)", desc: "High-resolution registry of the top 100 interstellar tycoons. Syncs real-time net-worth indexes to the Universal I.B.A.N.K. Leaderboard." },
-                    { id: 'wiki', title: "Sector Codex Explorer (Wiki Systems)", desc: "Your universal repository of galactic lore, corporate compliance regulations, acronym directories, and achievement records.", image: codexBg }
+                    { id: 'wiki', title: "Sector Codex Explorer (Wiki Systems)", desc: "Your universal repository of galactic lore, corporate compliance regulations, acronym directories, and achievement records.", image: codexBg },
+                    { id: 'versions', title: "Trade License Modes (Short / Fun / Full)", desc: "Selected on the opening screen before boarding: Short (12 D.A.Y.s — P1: D3, P2: D6, P3: D10), Fun (20 D.A.Y.s — P1: D4, P2: D8, P3: D17), or Full (35 D.A.Y.s — P1: D5, P2: D12, P3: D30)." }
                   ].map(panel => {
                     return (
                       <div key={panel.id} className="bg-slate-900/40 p-4 rounded-xl border border-slate-800/80 flex flex-col justify-between hover:border-cyan-500/20 transition-all">
@@ -5985,7 +6027,7 @@ Demand Matrix Note: Spacetime Tea (+22% Extra).` }
                           onClick={() => {
                             SFX.play('click');
                             handleFeatureClick(panel.id, () => {
-                              if (panel.id === 'wiki') {
+                              if (panel.id === 'wiki' || panel.id === 'versions') {
                                 setWikiTab('lore');
                               } else if (panel.id === 'highscores') {
                                 setModal({ type: 'highscores', data: null });
@@ -8252,6 +8294,43 @@ Demand Matrix Note: Spacetime Tea (+22% Extra).` }
               [RECOMMENDED: Enable sound to receive critical market intel and crew updates]
             </p>
           </div>
+          <div className="space-y-2 text-left">
+            <div className="text-[11px] text-yellow-400 font-scifi uppercase tracking-widest text-center">
+              Select Trade License Duration
+            </div>
+            <div className="grid grid-cols-3 gap-2.5">
+              {(['short', 'fun', 'full'] as GameVersion[]).map((ver) => {
+                const cfg = GAME_VERSION_CONFIG[ver];
+                const isSelected = selectedVersion === ver;
+                return (
+                  <button
+                    key={ver}
+                    type="button"
+                    onClick={() => {
+                      setSelectedVersion(ver);
+                      setState(prev => prev ? ({ ...prev, gameVersion: ver }) : null);
+                    }}
+                    className={`p-3 rounded-xl border-2 text-center transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-yellow-500/20 border-yellow-400 text-white shadow-[0_0_20px_rgba(234,179,8,0.3)] scale-[1.02]'
+                        : 'bg-black/50 border-gray-700/80 text-gray-300 hover:border-cyan-500/60 hover:bg-slate-800/70'
+                    }`}
+                  >
+                    <div className="font-scifi font-black text-sm md:text-base uppercase tracking-wider text-yellow-300">
+                      {cfg.name}
+                    </div>
+                    <div className="font-mono font-bold text-xs md:text-sm text-cyan-300 mt-0.5">
+                      {cfg.tagline}
+                    </div>
+                    <div className="font-mono text-[10px] text-gray-400 mt-1 leading-tight">
+                      P1: D{cfg.phase1Days} • P2: D{cfg.phase2Days} • P3: D{cfg.phase3Days}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <button
             onClick={() => {
               // Initialize SFX audio engine
@@ -8480,7 +8559,7 @@ Demand Matrix Note: Spacetime Tea (+22% Extra).` }
 
               <div className="flex flex-col items-center flex-grow md:w-2/4">
                  <div className="flex flex-wrap justify-center items-center gap-3 md:gap-6 text-cyan-300 font-mono text-sm md:text-lg">
-                    <div className="flex flex-col items-center"><span className={state.day >= deadlineLimit ? 'text-red-400 animate-pulse' : 'text-cyan-400'}>D.A.Y. {state.day}/{deadlineLimit}</span><span className="text-[8px] text-white uppercase font-bold">Cycle Status</span></div>
+                    <div className="flex flex-col items-center"><span className={state.day >= deadlineLimit ? 'text-red-400 animate-pulse' : 'text-cyan-400'}>D.A.Y. {state.day}/{deadlineLimit}</span><span className="text-[8px] text-white uppercase font-bold">Cycle ({activeVersionCfg.name} • {activeVersionCfg.maxDays}D)</span></div>
                     <div className="flex flex-col items-center"><span className="text-purple-400 font-bold">{state.gamePhase === 4 ? "Final Phase" : `Phase ${state.gamePhase}`}</span><span className="text-[8px] text-white uppercase font-bold">Global Phase</span></div>
                     <div className="flex flex-col items-center border-x border-gray-800 px-4"><div className="flex items-center">{state.gamePhase === 4 ? (<>Goal: <span className="text-xl md:text-2xl font-bold mx-1">&infin;</span></>) : (<PriceDisplay value={goalAmt} size="text-sm md:text-lg" compact={state.gamePhase>=2} />)}</div><span className="text-[8px] text-white uppercase font-bold">Phase Goal</span></div>
                     <div className="flex flex-col items-center"><div className="text-yellow-400 font-bold flex items-center"><PriceDisplay value={netWorth} size="text-sm md:text-lg" compact={state.gamePhase>=2} /></div><span className="text-[8px] text-white uppercase font-bold">Net Worth</span></div>
@@ -8922,11 +9001,36 @@ Demand Matrix Note: Spacetime Tea (+22% Extra).` }
                      </div>
                   </div>
                </div>
-               <div className="h-[30%] w-full flex flex-col items-center justify-center bg-gradient-to-t from-black via-black/50 to-transparent z-[100]">
-                  <div className="flex justify-center px-4 w-full max-w-2xl">
-                    <button onClick={()=>{setModal({type:'none', data:null}); startNewGame();}} className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-6 px-4 md:px-16 rounded-xl text-2xl md:text-4xl shadow-[0_0_40px_rgba(16,185,129,0.5)] action-btn border-4 border-emerald-400 uppercase tracking-widest">Board Ship</button>
+               <div className="h-[30%] w-full flex flex-col items-center justify-center bg-gradient-to-t from-black via-black/50 to-transparent z-[100] gap-3">
+                  <div className="flex gap-2 px-4 w-full max-w-2xl justify-center">
+                    {(['short', 'fun', 'full'] as GameVersion[]).map((ver) => {
+                      const cfg = GAME_VERSION_CONFIG[ver];
+                      const isSelected = selectedVersion === ver;
+                      return (
+                        <button
+                          key={ver}
+                          type="button"
+                          onClick={() => {
+                            SFX.play('click');
+                            setSelectedVersion(ver);
+                            setState(prev => prev ? ({ ...prev, gameVersion: ver }) : null);
+                          }}
+                          className={`flex-1 py-2 px-3 rounded-xl border text-center transition-all cursor-pointer ${
+                            isSelected
+                              ? 'bg-yellow-500/25 border-yellow-400 text-white shadow-[0_0_15px_rgba(234,179,8,0.35)]'
+                              : 'bg-black/70 border-gray-700 text-gray-300 hover:border-cyan-500/60'
+                          }`}
+                        >
+                          <div className="font-scifi font-bold text-xs md:text-sm uppercase text-yellow-300">{cfg.name}</div>
+                          <div className="font-mono text-[11px] text-cyan-300">{cfg.tagline}</div>
+                        </button>
+                      );
+                    })}
                   </div>
-                   <p className="text-gray-500 font-mono text-[10px] mt-6 uppercase tracking-[0.4em]">Neural Link Interface v.13.4.0</p>
+                  <div className="flex justify-center px-4 w-full max-w-2xl">
+                    <button onClick={()=>{setModal({type:'none', data:null}); startNewGame();}} className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-5 px-4 md:px-16 rounded-xl text-2xl md:text-4xl shadow-[0_0_40px_rgba(16,185,129,0.5)] action-btn border-4 border-emerald-400 uppercase tracking-widest">Board Ship</button>
+                  </div>
+                   <p className="text-gray-500 font-mono text-[10px] mt-2 uppercase tracking-[0.4em]">Neural Link Interface v.13.4.0</p>
                </div>
            </div>
        )}
