@@ -37,12 +37,13 @@ export interface GameVersionConfig {
   phase1Days: number;
   phase2Days: number;
   phase3Days: number;
+  phase3Amount: number;
   description: string;
 }
 
 /**
- * Lookup table mapping each GameVersion to its scaled Phase 1–3 deadlines
- * and final Retirement / End day.
+ * Lookup table mapping each GameVersion to its scaled Phase 1–3 deadlines,
+ * Phase 3 net-worth goal, and final Retirement / End day.
  */
 export const GAME_VERSION_CONFIG: Record<GameVersion, GameVersionConfig> = {
   short: {
@@ -53,7 +54,8 @@ export const GAME_VERSION_CONFIG: Record<GameVersion, GameVersionConfig> = {
     phase1Days: 3,
     phase2Days: 6,
     phase3Days: 10,
-    description: 'Fast-paced 12-day trade sprint with accelerated G.O.D. deadlines (P1: Day 3, P2: Day 6, P3: Day 10, End: Day 12).'
+    phase3Amount: 100000000000, // 100 Billion
+    description: 'Fast-paced 12-day trade sprint with accelerated G.O.D. deadlines (P1: Day 3, P2: Day 6, P3: Day 10 / 100B, End: Day 12).'
   },
   fun: {
     id: 'fun',
@@ -63,7 +65,8 @@ export const GAME_VERSION_CONFIG: Record<GameVersion, GameVersionConfig> = {
     phase1Days: 4,
     phase2Days: 8,
     phase3Days: 17,
-    description: 'Balanced 20-day expedition for lively trading and stock speculation (P1: Day 4, P2: Day 8, P3: Day 17, End: Day 20).'
+    phase3Amount: 500000000000, // 500 Billion
+    description: 'Balanced 20-day expedition for lively trading and stock speculation (P1: Day 4, P2: Day 8, P3: Day 17 / 500B, End: Day 20).'
   },
   full: {
     id: 'full',
@@ -73,7 +76,8 @@ export const GAME_VERSION_CONFIG: Record<GameVersion, GameVersionConfig> = {
     phase1Days: GOAL_PHASE_1_DAYS,
     phase2Days: GOAL_PHASE_2_DAYS,
     phase3Days: GOAL_PHASE_3_DAYS,
-    description: 'The complete 35-day Galactic Trade Empire marathon (P1: Day 5, P2: Day 12, P3: Day 30, End: Day 35).'
+    phase3Amount: GOAL_PHASE_3_AMOUNT, // 1 Trillion
+    description: 'The complete 35-day Galactic Trade Empire marathon (P1: Day 5, P2: Day 12, P3: Day 30 / 1T, End: Day 35).'
   }
 };
 
@@ -83,6 +87,18 @@ export const GAME_VERSION_CONFIG: Record<GameVersion, GameVersionConfig> = {
  */
 export const getVersionDeadlines = (version?: GameVersion): GameVersionConfig => {
   return GAME_VERSION_CONFIG[version || 'full'];
+};
+
+/**
+ * Returns the net-worth target for the given phase and game version.
+ * Phase 1 (10M) and Phase 2 (1B) are shared; Phase 3 scales by version
+ * (100B Short, 500B Fun, 1T Full).
+ */
+export const getPhaseGoalAmount = (phase: number, version?: GameVersion): number => {
+  if (phase === 1) return GOAL_PHASE_1_AMOUNT;
+  if (phase === 2) return GOAL_PHASE_2_AMOUNT;
+  if (phase === 3) return getVersionDeadlines(version).phase3Amount;
+  return 0;
 };
 
 export const CONTRACT_LIMIT_P1 = 3;
