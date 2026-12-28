@@ -38,7 +38,7 @@ import {
   INITIAL_CARGO_CAPACITY, BASE_MAX_CARGO_CAPACITY, CARGO_UPGRADE_AMOUNT, CARGO_UPGRADE_COST,
   TONS_UNIT, CURRENCY_UNIT, COIN_MARKER, FUEL_NAME, NUTRI_PASTE_NAME, H2O_NAME, POWER_CELL_NAME, MESH_NAME,
   GOAL_PHASE_1_DAYS, GOAL_PHASE_1_AMOUNT, GOAL_PHASE_2_DAYS, GOAL_PHASE_2_AMOUNT, GOAL_PHASE_3_DAYS, GOAL_PHASE_3_AMOUNT, GOAL_OVERTIME_DAYS,
-  GAME_VERSION_CONFIG, getVersionDeadlines, getPhaseGoalAmount,
+  GAME_VERSION_CONFIG, getVersionDeadlines,
   CONTRACT_LIMIT_P1, CONTRACT_LIMIT_P2, CONTRACT_LIMIT_P3, TRADE_BAN_DURATION,
   REPAIR_COST, REPAIR_INCREMENT, MAX_REPAIR_HEALTH, LOAN_REPAYMENT_DAYS, LASER_REPAIR_COST, QUIRKY_MESSAGES_DB, TUTORIAL_QUOTES,
   MINING_OVERLOAD_YIELD_MULT, MINING_OVERLOAD_RISK_MULT
@@ -1045,10 +1045,7 @@ export default function App() {
   const [stockSellQuantities, setStockSellQuantities] = useState<Record<string, string>>({});
   const [expandedCommodityPrices, setExpandedCommodityPrices] = useState<Record<string, boolean>>({});
   const [countdown, setCountdown] = useState(0);
-  // Per-version real-time universal leaderboards and fallback high score tables
-  const [universalLeaderboards, setUniversalLeaderboards] = useState<Record<GameVersion, any[]>>({ short: [], fun: [], full: [] });
-  const [versionHighScores, setVersionHighScores] = useState<Record<GameVersion, HighScore[]>>({ short: [], fun: [], full: [] });
-  const [leaderboardTab, setLeaderboardTab] = useState<GameVersion>('full');
+  const [universalLeaderboard, setUniversalLeaderboard] = useState<any[]>([]);
   const [dismissedStrikeOverlay, setDismissedStrikeOverlay] = useState(false);
   // Selected game duration version ('short' = 12 days, 'fun' = 20 days, 'full' = 35 days)
   const [selectedVersion, setSelectedVersion] = useState<GameVersion>('full');
@@ -1106,59 +1103,34 @@ export default function App() {
   };
 
   /**
-   * Maps a game version to its Firestore highscores collection name.
-   * Preserves 'highscores' for Full mode so existing records remain intact.
-   */
-  const getHighScoresCollection = (version: GameVersion = 'full') => {
-    if (version === 'short') return 'highscores_short';
-    if (version === 'fun') return 'highscores_fun';
-    return 'highscores';
-  };
-
-  /**
-   * Maps a game version to its localStorage fallback key.
-   */
-  const getLocalHighScoresKey = (version: GameVersion = 'full') => {
-    if (version === 'short') return 'sbe_highscores_short';
-    if (version === 'fun') return 'sbe_highscores_fun';
-    return 'sbe_highscores';
-  };
-
-  /**
-   * Loads the high scores for a specific game version from Firebase or local storage.
-   * @param version The game duration version ('short', 'fun', or 'full').
+   * Loads the high scores from Firebase or local storage.
    * @returns A promise that resolves to an array of high scores.
    */
-  const loadHighScores = async (version: GameVersion = 'full') => {
+  const loadHighScores = async () => {
     let scores: HighScore[] = [];
-    const colName = getHighScoresCollection(version);
-    const localKey = getLocalHighScoresKey(version);
     const isFirebaseConfigured = import.meta.env.VITE_FIREBASE_PROJECT_ID && import.meta.env.VITE_FIREBASE_PROJECT_ID !== "PROJECT_ID";
     if (db && isFirebaseConfigured) {
       try {
-        const q = query(collection(db, colName), orderBy("score", "desc"), limit(100));
+        const q = query(collection(db, "highscores"), orderBy("score", "desc"), limit(100));
         const s = await getDocs(q);
         s.forEach((doc) => scores.push(doc.data() as HighScore));
       } catch (e) {}
     }
     if (scores.length === 0) {
-      const local = localStorage.getItem(localKey);
+      const local = localStorage.getItem('sbe_highscores');
       if (local) scores = JSON.parse(local);
     }
-    if (scores.length > 0) return scores;
-
-    const maxDays = getVersionDeadlines(version).maxDays;
-    return [
-      { name: "Han S.", score: 5000000000, days: maxDays, date: "20XX" },
-      { name: "Jean-Luc", score: 2500000000, days: maxDays, date: "2364" },
-      { name: "Ellen Ripley", score: 1000000000, days: maxDays, date: "2122" },
-      { name: "Starbuck", score: 500000000, days: maxDays, date: "2003" },
-      { name: "Mal Reynolds", score: 250000000, days: maxDays, date: "2517" },
-      { name: "Korben Dallas", score: 100000000, days: Math.min(30, maxDays), date: "2263" },
-      { name: "Dave Bowman", score: 50000000, days: Math.min(20, maxDays), date: "2001" },
-      { name: "Sarah Connor", score: 10000000, days: Math.min(15, maxDays), date: "1984" },
-      { name: "Rick Deckard", score: 5000000, days: Math.min(10, maxDays), date: "2019" },
-      { name: "Arthur Dent", score: 42000, days: Math.min(4, maxDays), date: "1979" }
+    return scores.length ? scores : [
+      { name: "Han S.", score: 5000000000, days: 35, date: "20XX" },
+      { name: "Jean-Luc", score: 2500000000, days: 35, date: "2364" },
+      { name: "Ellen Ripley", score: 1000000000, days: 35, date: "2122" },
+      { name: "Starbuck", score: 500000000, days: 35, date: "2003" },
+      { name: "Mal Reynolds", score: 250000000, days: 35, date: "2517" },
+      { name: "Korben Dallas", score: 100000000, days: 30, date: "2263" },
+      { name: "Dave Bowman", score: 50000000, days: 20, date: "2001" },
+      { name: "Sarah Connor", score: 10000000, days: 15, date: "1984" },
+      { name: "Rick Deckard", score: 5000000, days: 10, date: "2019" },
+      { name: "Arthur Dent", score: 42000, days: 4, date: "1979" }
     ];
   };
 
@@ -1496,14 +1468,8 @@ export default function App() {
     baseState.tutorialActive = true;
     baseState.tutorialFlags = { asked_intro: true };
 
-    const [shortScores, funScores, fullScores] = await Promise.all([
-      loadHighScores('short'),
-      loadHighScores('fun'),
-      loadHighScores('full')
-    ]);
-    setVersionHighScores({ short: shortScores, fun: funScores, full: fullScores });
-    const activeScoresMap: Record<GameVersion, HighScore[]> = { short: shortScores, fun: funScores, full: fullScores };
-    baseState.highScores = activeScoresMap[baseState.gameVersion || 'full'];
+    const scores = await loadHighScores();
+    baseState.highScores = scores;
 
     // Check for save existence to update indicator
     const saveString = localStorage.getItem('sbe_savegame');
@@ -1566,22 +1532,12 @@ export default function App() {
     }
   }, [state?.gamePhase, state?.stocks]);
 
-  // Subscribes to the real-time universal leaderboards for Short, Fun, and Full modes
+  // Subscribes to the real-time universal leaderboard
   useEffect(() => {
-    const unsubShort = subscribeToLeaderboard((scores) => {
-      setUniversalLeaderboards(prev => ({ ...prev, short: scores }));
-    }, 'short');
-    const unsubFun = subscribeToLeaderboard((scores) => {
-      setUniversalLeaderboards(prev => ({ ...prev, fun: scores }));
-    }, 'fun');
-    const unsubFull = subscribeToLeaderboard((scores) => {
-      setUniversalLeaderboards(prev => ({ ...prev, full: scores }));
-    }, 'full');
-    return () => {
-      unsubShort();
-      unsubFun();
-      unsubFull();
-    };
+    const unsubscribe = subscribeToLeaderboard((scores) => {
+      setUniversalLeaderboard(scores);
+    });
+    return () => unsubscribe();
   }, []);
 
   // Auto-closes certain success modals after a short delay.
@@ -1640,7 +1596,7 @@ export default function App() {
   useEffect(() => {
     if (state && !state.gameOver) {
       const nw = getNetWorth(state);
-      const curGoal = getPhaseGoalAmount(state.gamePhase, state.gameVersion);
+      const curGoal = state.gamePhase === 1 ? GOAL_PHASE_1_AMOUNT : (state.gamePhase === 2 ? GOAL_PHASE_2_AMOUNT : (state.gamePhase === 3 ? GOAL_PHASE_3_AMOUNT : 0));
       if (curGoal > 0 && nw >= curGoal && !state.phaseChangePending) {
         setState(prev => {
           if (!prev || prev.phaseChangePending) return prev;
@@ -1648,7 +1604,7 @@ export default function App() {
         });
       }
     }
-  }, [state?.cash, state?.cargo, state?.activeLoans, state?.investments, state?.currentVenueIndex, state?.gamePhase, state?.gameVersion, state?.phaseChangePending]);
+  }, [state?.cash, state?.cargo, state?.activeLoans, state?.investments, state?.currentVenueIndex, state?.gamePhase, state?.phaseChangePending]);
 
   // Dynamically monitors, tracks, and unlocks achievements in the Game State (Enhancement 136)
   useEffect(() => {
@@ -2093,7 +2049,7 @@ export default function App() {
    * @returns An array of new loan offers.
    */
   const generateLoanOffers = (phase: number, day: number): LoanOffer[] => {
-    const goalAmt = getPhaseGoalAmount(phase, state?.gameVersion);
+    const goalAmt = phase === 1 ? GOAL_PHASE_1_AMOUNT : (phase === 2 ? GOAL_PHASE_2_AMOUNT : GOAL_PHASE_3_AMOUNT);
     const maxLoan = goalAmt * 0.10; 
 
     const createOffers = (): LoanOffer[] => {
@@ -2414,7 +2370,7 @@ export default function App() {
              SFX.play('error');
              return;
          }
-         const curGoal = getPhaseGoalAmount(s.gamePhase, s.gameVersion);
+         const curGoal = s.gamePhase === 1 ? GOAL_PHASE_1_AMOUNT : (s.gamePhase === 2 ? GOAL_PHASE_2_AMOUNT : GOAL_PHASE_3_AMOUNT);
          const versionCfg = getVersionDeadlines(s.gameVersion);
          if ((nw >= curGoal || s.phaseChangePending) && s.gamePhase < 3) {
              const daysCurrent = s.gamePhase === 1 ? versionCfg.phase1Days : versionCfg.phase2Days;
@@ -2995,7 +2951,7 @@ export default function App() {
         return;
      }
 
-     const curGoal = getPhaseGoalAmount(s.gamePhase, s.gameVersion);
+     const curGoal = s.gamePhase === 1 ? GOAL_PHASE_1_AMOUNT : (s.gamePhase === 2 ? GOAL_PHASE_2_AMOUNT : (s.gamePhase === 3 ? GOAL_PHASE_3_AMOUNT : 0));
      if ((nw >= curGoal || s.phaseChangePending) && s.gamePhase < 3) {
          const daysCurrent = s.gamePhase === 1 ? versionCfg.phase1Days : versionCfg.phase2Days;
          const daysNext = s.gamePhase === 1 ? versionCfg.phase2Days : versionCfg.phase3Days;
@@ -4261,19 +4217,16 @@ export default function App() {
    * @param days The number of days survived.
    * @returns The updated list of high scores.
    */
-  const saveHighScore = async (name: string, score: number, days: number, achievements?: string[], version: GameVersion = 'full') => {
-    const colName = getHighScoresCollection(version);
-    const localKey = getLocalHighScoresKey(version);
-    const newScore = { name, score, days, date: new Date().toLocaleDateString(), achievements: achievements || [], version };
-    const currentScores = await loadHighScores(version);
+  const saveHighScore = async (name: string, score: number, days: number, achievements?: string[]) => {
+    const newScore = { name, score, days, date: new Date().toLocaleDateString(), achievements: achievements || [] };
+    const currentScores = await loadHighScores();
     const updated = [...currentScores, newScore].sort((a,b) => b.score - a.score).slice(0, 100);
-    localStorage.setItem(localKey, JSON.stringify(updated));
-    setVersionHighScores(prev => ({ ...prev, [version]: updated }));
+    localStorage.setItem('sbe_highscores', JSON.stringify(updated));
     const isFirebaseConfigured = import.meta.env.VITE_FIREBASE_PROJECT_ID && import.meta.env.VITE_FIREBASE_PROJECT_ID !== "PROJECT_ID";
     if (db && isFirebaseConfigured) {
         try {
-            // Retrieve all current high scores in this version's Firestore collection ordered by score descending
-            const q = query(collection(db, colName), orderBy("score", "desc"));
+            // Retrieve all current high scores in the Firestore database ordered by score descending
+            const q = query(collection(db, "highscores"), orderBy("score", "desc"));
             const s = await getDocs(q);
             const dbScores: { id: string; name: string; score: number; days: number; date: string; achievements?: string[] }[] = [];
             s.forEach((d) => {
@@ -4296,14 +4249,14 @@ export default function App() {
             // Verify if newScore qualifies
             const newScoreQualifies = dbScores.length < 100 || newScore.score > lowestDbScore;
             if (newScoreQualifies) {
-                await addDoc(collection(db, colName), newScore);
+                await addDoc(collection(db, "highscores"), newScore);
                 addedCount++;
             }
 
             // Gather all "current scores in data" from local storage, local state, and loadHighScores
-            const localScoresStr = localStorage.getItem(localKey);
+            const localScoresStr = localStorage.getItem('sbe_highscores');
             const localScores: HighScore[] = localScoresStr ? JSON.parse(localScoresStr) : [];
-            const stateScores: HighScore[] = (state?.gameVersion || 'full') === version ? (state?.highScores || []) : [];
+            const stateScores: HighScore[] = state?.highScores || [];
 
             const allDataScoresMap = new Map<string, HighScore>();
             const addToMap = (item: HighScore) => {
@@ -4322,13 +4275,12 @@ export default function App() {
                 const itemQualifies = dbScores.length < 100 || item.score > lowestDbScore;
 
                 if (!alreadyInTop100 && itemQualifies) {
-                    await addDoc(collection(db, colName), {
+                    await addDoc(collection(db, "highscores"), {
                         name: item.name,
                         score: item.score,
                         days: item.days,
                         date: item.date || new Date().toLocaleDateString(),
-                        achievements: (item as any).achievements || [],
-                        version
+                        achievements: (item as any).achievements || []
                     });
                     addedCount++;
                 }
@@ -4336,7 +4288,7 @@ export default function App() {
 
             // Prune the database if any scores were added or if it contains extra documents
             if (addedCount > 0 || dbScores.length > 100) {
-                const pruneQ = query(collection(db, colName), orderBy("score", "desc"));
+                const pruneQ = query(collection(db, "highscores"), orderBy("score", "desc"));
                 const pruneSnapshot = await getDocs(pruneQ);
                 const pruneDocs: string[] = [];
                 pruneSnapshot.forEach((d) => {
@@ -4345,16 +4297,16 @@ export default function App() {
                 if (pruneDocs.length > 100) {
                     for (let i = 100; i < pruneDocs.length; i++) {
                         try {
-                            const docRef = doc(db, colName, pruneDocs[i]);
+                            const docRef = doc(db, "highscores", pruneDocs[i]);
                             await deleteDoc(docRef);
                         } catch (err) {
-                            console.error(`Failed to prune extra high score from ${colName} collection:`, err);
+                            console.error("Failed to prune extra high score from highscores collection:", err);
                         }
                     }
                 }
             }
         } catch(e) {
-            console.error(`Error saving/pruning high score in Firestore (${colName}):`, e);
+            console.error("Error saving/pruning high score in Firestore:", e);
         }
     }
     return updated;
@@ -5440,7 +5392,7 @@ export default function App() {
   const currentMarketLocal = state.markets[state.currentVenueIndex];
   const phaseMultiplier = 1 + ((state.gamePhase - 1) * 0.25);
   const netWorth = getNetWorth(state);
-  const goalAmt = getPhaseGoalAmount(state.gamePhase, state.gameVersion); 
+  const goalAmt = state.gamePhase===1 ? GOAL_PHASE_1_AMOUNT : (state.gamePhase===2 ? GOAL_PHASE_2_AMOUNT : (state.gamePhase === 3 ? GOAL_PHASE_3_AMOUNT : 0)); 
   const activeVersionCfg = getVersionDeadlines(state.gameVersion);
   const deadlineLimit = state.gamePhase===1 ? activeVersionCfg.phase1Days : (state.gamePhase === 2 ? activeVersionCfg.phase2Days : (state.gamePhase === 3 ? activeVersionCfg.phase3Days : activeVersionCfg.maxDays));
   const totalDebt = state.activeLoans.reduce((a,b)=>a+b.currentDebt,0);
