@@ -16,7 +16,7 @@ exports.submitScore = onRequest({ cors: true }, async (req, res) => {
   }
 
   try {
-    const { name, score, days, version, achievements } = req.body;
+    const { name, score, days } = req.body;
 
     // 1. Sanitize name
     let sanitizedName = "Anonymous";
@@ -34,7 +34,7 @@ exports.submitScore = onRequest({ cors: true }, async (req, res) => {
       return res.status(400).send("Invalid score value.");
     }
 
-    // 3. Simple anti-cheat threshold check (Galaxy cap of 10 Trillion+)
+    // 3. Simple anti-cheat threshold check (Galaxy cap of 10 Trillion)
     if (parsedScore > 1000000000000000) {
       return res.status(400).send("Score exceeds physical galaxy limits.");
     }
@@ -42,35 +42,19 @@ exports.submitScore = onRequest({ cors: true }, async (req, res) => {
     // Days validated as a positive number
     const parsedDays = Math.max(1, Number(days) || 1);
 
-    // 4. Determine target leaderboard collection by game version ('short' | 'fun' | 'full')
-    const validVersion = version === "short" || version === "fun" ? version : "full";
-    const collectionName =
-      validVersion === "short"
-        ? "leaderboard_short"
-        : validVersion === "fun"
-          ? "leaderboard_fun"
-          : "leaderboard";
-
-    // Sanitize optional achievements array
-    const sanitizedAchievements = Array.isArray(achievements)
-      ? achievements.filter((a) => typeof a === "string").slice(0, 25)
-      : [];
-
     const data = {
       name: sanitizedName,
       score: parsedScore,
       days: parsedDays,
-      version: validVersion,
-      achievements: sanitizedAchievements,
       date: new Date().toLocaleDateString()
     };
 
-    // 5. Write verified data to the version-specific global leaderboard collection
-    await db.collection(collectionName).add(data);
+    // 4. Write verified data to global leaderboard collection
+    await db.collection("leaderboard").add(data);
 
-    // Prune that version's leaderboard collection to top 100
+    // Prune 'leaderboard' to top 100
     try {
-      const snapshot = await db.collection(collectionName).orderBy("score", "desc").get();
+      const snapshot = await db.collection("leaderboard").orderBy("score", "desc").get();
       if (snapshot.size > 100) {
         const docsToDelete = snapshot.docs.slice(100);
         const batch = db.batch();
@@ -80,10 +64,10 @@ exports.submitScore = onRequest({ cors: true }, async (req, res) => {
         await batch.commit();
       }
     } catch (pruneError) {
-      console.error(`Error pruning ${collectionName} collection:`, pruneError);
+      console.error("Error pruning leaderboard collection:", pruneError);
     }
 
-    return res.status(200).json({ success: true, message: "Score registered.", collection: collectionName });
+    return res.status(200).json({ success: true, message: "Score registered." });
   } catch (error) {
     console.error("Error submitting score:", error);
     return res.status(500).send("Internal Server Error");
